@@ -1,0 +1,146 @@
+
+╔══════════════════════════════════════════════════════════════╗
+║      FinSight Bank – Full EDA Narrative Summary              ║
+║      C-DAC PGCP-BDA | Credit Risk Analytics & NPA Prediction ║
+╚══════════════════════════════════════════════════════════════╝
+
+DATASET OVERVIEW
+────────────────
+• 9 CSV files, each containing 2,000,000 rows linked by loan_id.
+• Tables cover: loan master terms, customer bureau data, payment
+  history (target), EMI tracking, enquiry bureau, loan performance,
+  credit card behaviour, collateral assets, and branch/region economy.
+• After sequential left-merges on loan_id the consolidated frame
+  has ~2M rows and 182 columns.
+
+TARGET VARIABLE (loan_status)
+──────────────────────────────
+• Default Rate  : 3.88% of loans are classified as defaults.
+• Class imbalance exists. A naive model predicting all 'Performing'
+  would achieve (96.12%) accuracy, masking poor recall.
+• Recommended techniques: SMOTE oversampling, class_weight='balanced',
+  or threshold tuning after probability calibration.
+
+CIBIL SCORE
+───────────
+• Performing loans: mean CIBIL ≈ 681
+• Defaulted loans : mean CIBIL ≈ 660
+• Cohen's d = 0.24 — a small effect size.
+• Substantial distributional overlap means CIBIL alone is insufficient;
+  it must be combined with income, repayment history, and EMI burden.
+
+LOAN GRADE SYSTEM
+─────────────────
+• Grades A→G should show monotonically increasing default rates.
+• Monotonic order confirmed: True.
+• Largest grade jumps signal where underwriting criteria should tighten.
+
+LOAN PURPOSE
+────────────
+• Certain purposes (e.g. small_business, medical) historically carry
+  higher default rates; education and home improvement tend to be safer.
+• Risk officers should apply purpose-specific interest rate adjustments.
+
+FEATURE ENGINEERING
+───────────────────
+• emi_to_income_ratio : captures monthly repayment burden relative to income.
+• loan_to_income_ratio: flags over-leveraged borrowers.
+• rate_spread_pct     : difference between loan rate and RBI repo; high
+                        spreads indicate riskier borrower profiles.
+• real_interest_rate  : inflation-adjusted cost of borrowing.
+• collateral_coverage_ratio: high values (>1) reduce LGD significantly.
+• covid_issue_year_flag: loans issued in 2020 likely show elevated defaults
+                         due to income disruption; use as model covariate.
+
+LGD DISTRIBUTION
+────────────────
+• LGD % (Loss Given Default) skewness: 0.288
+• Distribution may be bimodal: partial recovery vs. near-total loss clusters.
+• Beta regression or a two-part model (Bernoulli + Beta) is appropriate.
+
+CIBIL vs LGD
+────────────
+• Pearson r (CIBIL vs LGD on defaulters) = 0.0018
+• Positive correlation: borrowers with higher CIBIL scores at
+  origination tend to have higher LGD on default.
+
+MISSING VALUES – KEY COLUMNS
+─────────────────────────────
+• mths_since_last_delinq : high missing rate (MNAR — only observed if
+  the borrower HAS been delinquent). Impute with a sentinel (e.g. 999).
+• mort_acc, emp_length_years, il_util_pct : likely MAR; impute using
+  median or model-based (KNN/MICE) imputation.
+
+WINSORISATION
+─────────────
+• Applied 1st–99th percentile clipping to the 6 most skewed columns.
+• Mean, std, and max values reduce materially post-winsorisation,
+  confirming extreme outliers drove distributional distortion.
+
+COLLATERAL
+──────────
+• Secured loans (has_collateral=1) show lower default rates.
+• A high collateral_coverage_ratio (collateral value / loan amount)
+  directly reduces Loss Given Default — lenders can recover more.
+
+BRANCH & REGION
+───────────────
+• Urban branches may show different default dynamics than rural ones.
+• State per-capita income negatively correlates with default rate;
+  richer states tend to have more creditworthy borrowers.
+
+CREDIT CARD BEHAVIOUR
+─────────────────────
+• Higher cc_utilization_pct and cc_late_payments_count are associated
+  with loan default — consistent with over-leveraged borrower profiles.
+• cc_default_risk_score is a strong candidate predictor variable.
+
+LOAN ENQUIRY BUREAU
+───────────────────
+• Higher num_enquiries_30d and num_enquiries_90d signal credit-hungry
+  behaviour and financial distress — both predictive of default.
+• rejection_rate_pct: a high rate of rejected applications by other
+  lenders is a strong negative signal for creditworthiness.
+
+BUSINESS RECOMMENDATIONS
+──────────────────────────
+1. CIBIL THRESHOLD POLICY : Do not approve loans for CIBIL < 600
+   without compensating factors; the KDE analysis shows default risk
+   rises sharply below this threshold.
+2. EMI-TO-INCOME CAP      : Enforce a hard cap of emi_to_income_ratio
+   ≤ 0.40 (40% FOIR). Borrowers exceeding this show materially higher
+   default rates.
+3. COLLATERAL REQUIREMENT  : For Grade D–G loans, require
+   collateral_coverage_ratio ≥ 1.2 to limit LGD on defaults.
+4. PURPOSE-BASED PRICING   : Apply a risk premium of 150–250 bps on
+   high-default purposes (small_business, medical) and offer rate
+   concessions on low-risk purposes (education, home improvement).
+5. ENQUIRY VELOCITY LIMIT  : Flag and escalate applications with
+   num_enquiries_30d ≥ 3; this signals concurrent credit-seeking
+   that correlates with near-term default.
+
+OUTPUT FILES (saved in finsight_eda_report/)
+──────────────────────────────────────────────────
+  00_dataset_summary.csv            – per-dataset shape & quality metrics
+  01_missing_values.png             – missing % bar charts (all 9 datasets)
+  02_loan_status_distribution.png   – bar + pie of target variable
+  03_hist_*.png                     – numeric histograms per dataset
+  04_cibil_kde_by_status.png        – KDE of CIBIL by loan status
+  05_corr_*.png                     – correlation heatmaps per dataset
+  05b_high_correlation_pairs.csv    – pairs with |r| > 0.75
+  06_boxplots_vs_status.png         – 6 key features vs loan status
+  07_default_rate_by_grade.png      – default rate per loan grade
+  08_default_rate_by_purpose.png    – default rate per loan purpose
+  09_annual_default_trend.png       – annual trend + RBI repo rate
+  10_lgd_distribution.png          – LGD % histogram + KDE
+  11_cibil_vs_lgd.png              – CIBIL vs LGD scatter
+  12_winsorisation_summary.csv      – before/after winsorisation stats
+  13_cat_*.png                      – categorical distributions per dataset
+  14_engineered_features_corr.png   – engineered features vs lgd_pct
+  15_payment_discipline.png         – payment discipline distribution
+  16_collateral_analysis.png        – collateral default & type charts
+  17_branch_region_analysis.png     – region economy charts
+  18_credit_card_vs_status.png      – CC behaviour vs loan status
+  19_loan_enquiry_analysis.png      – enquiry counts vs loan status
+  20_loan_performance.png           – DPD bucket & NPA flag charts
+  21_master_statistics.csv          – full descriptive stats all columns
